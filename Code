@@ -1,0 +1,222 @@
+import { useState, useMemo } from "react";
+import { useEntityGetAll, useEntityDelete } from "@blockscom/blocks-client-sdk/reactSdk";
+import { SurveyParagraphLibraryEntity, SurveyParagraphLibraryEntityReportTypeEnum } from "@/product-types";
+import { Button } from "@/components/ui/button";
+import { Plus, Search, Settings as SettingsIcon } from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Input } from "@/components/ui/input";
+import { AddParagraphDialog } from "@/components/AddParagraphDialog";
+import { ParagraphCard } from "@/components/ParagraphCard";
+import { EmptyState } from "@/components/EmptyState";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { toast } from "sonner";
+import type { ISurveyParagraphLibraryEntity } from "@/product-types";
+import type { BaseEntityType } from "@blockscom/blocks-client-sdk/reactSdk";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+
+export default function SettingsPage() {
+  const { data: paragraphs, isLoading } = useEntityGetAll(SurveyParagraphLibraryEntity);
+  const { deleteFunction } = useEntityDelete(SurveyParagraphLibraryEntity);
+  
+  const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [selectedParagraph, setSelectedParagraph] = useState<(BaseEntityType & ISurveyParagraphLibraryEntity) | null>(null);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [activeTab, setActiveTab] = useState<SurveyParagraphLibraryEntityReportTypeEnum>("Level 2 Survey");
+
+  const filteredParagraphs = useMemo(() => {
+    if (!paragraphs) return [];
+    
+    return paragraphs.filter((p) => {
+      const matchesSearch = searchTerm === "" || 
+        p.title?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        p.content?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        p.tags?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        p.section?.toLowerCase().includes(searchTerm.toLowerCase());
+      
+      return matchesSearch;
+    });
+  }, [paragraphs, searchTerm]);
+
+  const paragraphsByReportType = useMemo(() => {
+    const grouped: Record<SurveyParagraphLibraryEntityReportTypeEnum, (BaseEntityType & ISurveyParagraphLibraryEntity)[]> = {
+      "Level 2 Survey": [],
+      "Level 3 Survey": [],
+      "Red Book Valuation": []
+    };
+
+    filteredParagraphs.forEach((p) => {
+      if (p.reportType) {
+        grouped[p.reportType].push(p);
+      }
+    });
+
+    return grouped;
+  }, [filteredParagraphs]);
+
+  const paragraphsBySection = useMemo(() => {
+    const currentParagraphs = paragraphsByReportType[activeTab];
+    const sections: Record<string, (BaseEntityType & ISurveyParagraphLibraryEntity)[]> = {};
+
+    currentParagraphs.forEach((p) => {
+      const section = p.section || "Uncategorized";
+      if (!sections[section]) {
+        sections[section] = [];
+      }
+      sections[section].push(p);
+    });
+
+    return sections;
+  }, [paragraphsByReportType, activeTab]);
+
+  const handleEdit = (paragraph: BaseEntityType & ISurveyParagraphLibraryEntity) => {
+    setSelectedParagraph(paragraph);
+    setAddDialogOpen(true);
+  };
+
+  const handleDeleteClick = (paragraph: BaseEntityType & ISurveyParagraphLibraryEntity) => {
+    setSelectedParagraph(paragraph);
+    setDeleteDialogOpen(true);
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!selectedParagraph) return;
+    
+    try {
+      await deleteFunction({ id: selectedParagraph.id });
+      toast.success("Paragraph deleted successfully");
+      setDeleteDialogOpen(false);
+      setSelectedParagraph(null);
+    } catch (error) {
+      toast.error("Failed to delete paragraph");
+    }
+  };
+
+  const handleAddNew = () => {
+    setSelectedParagraph(null);
+    setAddDialogOpen(true);
+  };
+
+  const handleDialogClose = (open: boolean) => {
+    setAddDialogOpen(open);
+    if (!open) {
+      setSelectedParagraph(null);
+    }
+  };
+
+  const sectionEntries = Object.entries(paragraphsBySection);
+
+  return (
+    <div className="container mx-auto px-4 py-8 max-w-7xl">
+      <div className="mb-8">
+        <h1 className="text-3xl font-bold">Survey Paragraph Library</h1>
+        <p className="text-muted-foreground mt-1">
+          Manage reusable paragraph templates for your survey reports
+        </p>
+      </div>
+
+      <div className="mb-6 flex gap-4 items-center">
+        <div className="relative flex-1 max-w-md">
+          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            placeholder="Search paragraphs by title, content, tags, or section..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-10"
+          />
+        </div>
+      </div>
+
+      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as SurveyParagraphLibraryEntityReportTypeEnum)}>
+        <TabsList className="mb-6">
+          <TabsTrigger value="Level 2 Survey">Level 2 Survey</TabsTrigger>
+          <TabsTrigger value="Level 3 Survey">Level 3 Survey</TabsTrigger>
+          <TabsTrigger value="Red Book Valuation">Red Book Valuation</TabsTrigger>
+        </TabsList>
+
+        {(["Level 2 Survey", "Level 3 Survey", "Red Book Valuation"] as SurveyParagraphLibraryEntityReportTypeEnum[]).map((reportType) => (
+          <TabsContent key={reportType} value={reportType} className="space-y-6">
+            <div className="flex justify-between items-center">
+              <h2 className="text-xl font-semibold">{reportType} Paragraphs</h2>
+              <Button onClick={handleAddNew}>
+                <Plus className="h-4 w-4 mr-2" />
+                Add Paragraph
+              </Button>
+            </div>
+
+            {isLoading ? (
+              <div className="space-y-4">
+                {[1, 2, 3].map((i) => (
+                  <Skeleton key={i} className="h-48" />
+                ))}
+              </div>
+            ) : sectionEntries.length === 0 ? (
+              <EmptyState
+                icon={SettingsIcon}
+                title="No paragraphs yet"
+                description={`Create your first paragraph template for ${reportType} reports.`}
+                actionLabel="Add Paragraph"
+                onAction={handleAddNew}
+              />
+            ) : (
+              <div className="space-y-8">
+                {sectionEntries.map(([section, sectionParagraphs]) => (
+                  <div key={section}>
+                    <div className="mb-4">
+                      <h3 className="text-lg font-semibold text-foreground">{section}</h3>
+                      <p className="text-sm text-muted-foreground">
+                        {sectionParagraphs.length} {sectionParagraphs.length === 1 ? 'paragraph' : 'paragraphs'}
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {sectionParagraphs.map((paragraph) => (
+                        <ParagraphCard
+                          key={paragraph.id}
+                          paragraph={paragraph}
+                          onEdit={handleEdit}
+                          onDelete={handleDeleteClick}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </TabsContent>
+        ))}
+      </Tabs>
+
+      <AddParagraphDialog
+        open={addDialogOpen}
+        onOpenChange={handleDialogClose}
+        paragraph={selectedParagraph}
+        defaultReportType={activeTab}
+      />
+
+      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Paragraph</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete "{selectedParagraph?.title}"? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDeleteConfirm}>Delete</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
